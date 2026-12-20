@@ -1,0 +1,68 @@
+name: Build Melo APK
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'Melo-*.zip'
+      - '.github/workflows/build-melo-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip the source
+        run: |
+          set -e
+          ZIP=$(ls Melo-*.zip | sort -V | tail -n 1)
+          echo "Using $ZIP"
+          mkdir -p melo-src
+          unzip -q "$ZIP" -d melo-src
+          SETTINGS=$(find melo-src -name settings.gradle.kts | head -n 1)
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - name: Add jsmediatags (offline cover reading)
+        run: |
+          cd "$PROJECT_DIR"
+          mkdir -p app/src/main/assets/vendor
+          curl -fsSL -o app/src/main/assets/vendor/jsmediatags.min.js \
+            https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js || echo "skipped"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Build release APK
+        continue-on-error: true
+        run: |
+          cd "$PROJECT_DIR"
+          gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Melo-debug-APK
+          path: melo-src/**/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Melo-release-APK
+          path: melo-src/**/app/build/outputs/apk/release/*.apk
+          if-no-files-found: ignore
