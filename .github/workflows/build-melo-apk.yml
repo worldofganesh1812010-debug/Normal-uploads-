@@ -8,6 +8,9 @@ on:
       - '.github/workflows/build-melo-apk.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -68,3 +71,15 @@ jobs:
           name: Melo-release-APK
           path: melo-src/**/app/build/outputs/apk/release/*.apk
           if-no-files-found: ignore
+
+      - name: Publish debug APK zip as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          VER=$(ls Melo-*.zip | sort -V | tail -n 1 | sed -E 's/Melo-(.*)-Source.zip/\1/')
+          APK=$(find melo-src -path '*apk/debug/*.apk' | head -n 1)
+          mkdir -p out && cp "$APK" "out/Melo-$VER-debug.apk"
+          (cd out && zip -q "Melo-$VER-debug-APK.zip" "Melo-$VER-debug.apk")
+          TAG="melo-$VER-build${{ github.run_number }}"
+          gh release create "$TAG" "out/Melo-$VER-debug-APK.zip" --repo "$GITHUB_REPOSITORY" --title "Melo $VER (debug, build ${{ github.run_number }})" --notes "Debug APK built by GitHub Actions" --prerelease
