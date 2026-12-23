@@ -9,12 +9,16 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: melo-apk
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -23,16 +27,14 @@ jobs:
           set -e
           ZIP=$(ls Melo-*.zip | sort -V | tail -n 1)
           echo "Using $ZIP"
-          mkdir -p melo-src
           unzip -q "$ZIP" -d melo-src
           SETTINGS=$(find melo-src -name settings.gradle.kts | head -n 1)
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
       - name: Add jsmediatags (offline cover reading)
         run: |
-          cd "$PROJECT_DIR"
-          mkdir -p app/src/main/assets/vendor
-          curl -fsSL -o app/src/main/assets/vendor/jsmediatags.min.js \
+          mkdir -p "$PROJECT_DIR/app/src/main/assets/vendor"
+          curl -fsSL -o "$PROJECT_DIR/app/src/main/assets/vendor/jsmediatags.min.js" \
             https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js || echo "skipped"
 
       - uses: actions/setup-java@v4
@@ -40,46 +42,22 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
 
       - name: Build debug APK
         run: |
-          cd "$PROJECT_DIR"
-          gradle :app:assembleDebug --no-daemon --stacktrace
-
-      - name: Build release APK
-        continue-on-error: true
-        run: |
-          cd "$PROJECT_DIR"
-          gradle :app:assembleRelease --no-daemon --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Melo-debug-APK
-          path: melo-src/**/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Melo-release-APK
-          path: melo-src/**/app/build/outputs/apk/release/*.apk
-          if-no-files-found: ignore
-
-      - name: Publish debug APK zip as a release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
           set -e
-          VER=$(ls Melo-*.zip | sort -V | tail -n 1 | sed -E 's/Melo-(.*)-Source.zip/\1/')
-          APK=$(find melo-src -path '*apk/debug/*.apk' | head -n 1)
-          mkdir -p out && cp "$APK" "out/Melo-$VER-debug.apk"
-          (cd out && zip -q "Melo-$VER-debug-APK.zip" "Melo-$VER-debug.apk")
-          TAG="melo-$VER-build${{ github.run_number }}"
-          gh release create "$TAG" "out/Melo-$VER-debug-APK.zip" --repo "$GITHUB_REPOSITORY" --title "Melo $VER (debug, build ${{ github.run_number }})" --notes "Debug APK built by GitHub Actions" --prerelease
+          cd "$PROJECT_DIR"
+          gradle :app:assembleDebug --no-daemon
+          VER=$(sed -nE 's/.*versionName *= *"([^"]+)".*/\1/p' app/build.gradle.kts)
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/out/Melo-$VER-debug.apk"
+          echo "APK_NAME=Melo-$VER-debug" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_NAME }}
+          path: out/*.apk
+          if-no-files-found: error
