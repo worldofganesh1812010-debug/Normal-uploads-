@@ -46,6 +46,11 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - name: Use the pinned debug signing key
+        run: |
+          mkdir -p ~/.android
+          cp .github/signing/melo-debug.keystore ~/.android/debug.keystore
+
       - name: Build debug APK
         run: |
           set -e
